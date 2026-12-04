@@ -4,6 +4,9 @@
 $scriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
 $libDir = Join-Path $scriptDir "lib"
 if (-not (Test-Path $libDir)) { New-Item -ItemType Directory -Path $libDir -Force | Out-Null }
+# 快速播放脚本统一放在 quick 子目录（整个目录已加入 .gitignore）
+$quickDir = Join-Path $scriptDir "quick"
+if (-not (Test-Path $quickDir)) { New-Item -ItemType Directory -Path $quickDir -Force | Out-Null }
 $cfgPath = Join-Path $libDir "settings.json"
 $quickPath = Join-Path $libDir "quick_live.json"
 
@@ -176,20 +179,6 @@ function Get-QuickFormat($q) {
     return "source-4"
 }
 
-function Add-GitExclude([string]$FileName) {
-    # 快速播放脚本是个人脚本，写进本地 .git/info/exclude，避免误提交
-    $gitDir = Join-Path $scriptDir ".git"
-    if (-not (Test-Path $gitDir)) { return }
-    $infoDir = Join-Path $gitDir "info"
-    if (-not (Test-Path $infoDir)) { New-Item -ItemType Directory -Path $infoDir -Force | Out-Null }
-    $ex = Join-Path $infoDir "exclude"
-    $line = "/" + $FileName
-    $text = ""
-    if (Test-Path $ex) { $text = Get-Content $ex -Raw -ErrorAction SilentlyContinue }
-    if ($text -and $text.Contains($line)) { return }
-    [System.IO.File]::AppendAllText($ex, $line + "`r`n")
-}
-
 function New-QuickScript {
     Clear-Host
     Write-Host "=== 新建快速播放直播（B站）===" -ForegroundColor Cyan
@@ -203,7 +192,7 @@ function New-QuickScript {
         return
     }
     $entryKey = "play_$safe"
-    $file = Join-Path $scriptDir ($entryKey + ".ps1")
+    $file = Join-Path $quickDir ($entryKey + ".ps1")
     if ($entryKey -in @('play_live', 'play_vod', 'play_quick') -or (Test-Path $file) -or $quickEntries.Contains($entryKey)) {
         Write-Host "已存在 $entryKey.ps1，请换个名字。" -ForegroundColor Red
         Read-Host "按回车返回"
@@ -230,7 +219,8 @@ function New-QuickScript {
     $template = @'
 # 快速播放直播：__NAME__（B站 房间 __ROOM__）
 # 由 settings.ps1 生成；修改设置请运行 settings.ps1
-$engine = Join-Path $PSScriptRoot "lib\play_quick.ps1"
+$root = Split-Path -Parent $PSScriptRoot
+$engine = Join-Path $root "lib\play_quick.ps1"
 if (-not (Test-Path $engine)) {
     Write-Host "找不到 lib\play_quick.ps1（快速播放引擎），请把它放回原位置。" -ForegroundColor Red
     Read-Host "按回车退出"
@@ -240,7 +230,6 @@ if (-not (Test-Path $engine)) {
 '@
     $content = $template.Replace('__NAME__', $name).Replace('__ROOM__', $room).Replace('__ENTRY__', $entryKey)
     [System.IO.File]::WriteAllText($file, $content, (New-Object System.Text.UTF8Encoding($true)))
-    Add-GitExclude ($entryKey + ".ps1")
 
     Write-Host ""
     Write-Host "已创建：$file" -ForegroundColor Green
@@ -288,7 +277,7 @@ function Edit-QuickEntry($Key) {
             'd' {
                 $ok = Read-Host "  确认删除 $Key.ps1？输入 y 确认"
                 if ($ok -match '^(y|yes|是)$') {
-                    $f = Join-Path $scriptDir ($Key + ".ps1")
+                    $f = Join-Path $quickDir ($Key + ".ps1")
                     if (Test-Path $f) { Remove-Item $f -Force }
                     $quickEntries.Remove($Key)
                     Save-QuickEntries $quickEntries
