@@ -6,10 +6,11 @@ $rootDir = Split-Path -Parent $scriptDir
 if (-not (Test-Path (Join-Path $rootDir "mpv.exe"))) { $rootDir = $scriptDir }
 $mpv = Join-Path $rootDir "mpv.exe"
 $ydl = "yt-dlp"
-$biliCk = Join-Path $rootDir "bili_cookies.txt"
-$kickCk = Join-Path $rootDir "kick_cookies.txt"
-$douyinCk = Join-Path $rootDir "douyin_cookies.txt"
-$huyaCk = Join-Path $rootDir "huya_cookies.txt"
+# Cookie 与脚本放在同一目录（整个文件夹搬走时一起带走）
+$biliCk = Join-Path $scriptDir "bili_cookies.txt"
+$kickCk = Join-Path $scriptDir "kick_cookies.txt"
+$douyinCk = Join-Path $scriptDir "douyin_cookies.txt"
+$huyaCk = Join-Path $scriptDir "huya_cookies.txt"
 $hw = "d3d11va"
 if (-not (Test-Path $mpv)) {
     Write-Host "找不到 $mpv，请把脚本放在 mpv.exe 所在目录（或其子目录）里。" -ForegroundColor Red
@@ -17,13 +18,43 @@ if (-not (Test-Path $mpv)) {
     exit 1
 }
 
+function Get-Settings {
+    # 读取 settings.json（由 settings.ps1 生成）；缺失或损坏时用默认值
+    $cfg = [ordered]@{
+        LiveDanmaku = $true
+        LiveFormat  = ""
+        LiveCacheMB = 6144
+        LiveLog     = $true
+        VodDanmaku  = $true
+        VodSubtitle = $true
+        VodFormat   = "bv*+ba/b"
+        VodCacheMB  = 0
+    }
+    $path = Join-Path $scriptDir "settings.json"
+    if (Test-Path $path) {
+        try {
+            $j = Get-Content $path -Raw -Encoding UTF8 | ConvertFrom-Json
+            foreach ($k in @($cfg.Keys)) {
+                $v = $j.$k
+                if ($null -eq $v) { continue }
+                if ($v -is [bool]) { $cfg[$k] = $v }
+                elseif ($v -is [int] -or $v -is [long] -or $v -is [double]) { $cfg[$k] = [int64]$v }
+                else { $cfg[$k] = "$v" }
+            }
+        } catch { }
+    }
+    return [pscustomobject]$cfg
+}
+$cfg = Get-Settings
+
 function Refresh-Cookies {
     Write-Host "正在从 Edge 导出 Cookie..." -ForegroundColor Yellow
 
     # yt-dlp --cookies-from-browser edge 在 Edge 127+ (v20 ABE 加密) 下无法解密 cookie。
     # 改用 xaitax/Chrome-App-Bound-Encryption-Decryption (chromelevator) 注入 msedge.exe
     # 调用 IElevator COM 接口解密 v20 cookie，然后写回 Netscape 格式文件。
-    $chromelevator = Join-Path $rootDir "chromelevator_x64.exe"
+    $chromelevator = Join-Path $scriptDir "chromelevator_x64.exe"
+    if (-not (Test-Path $chromelevator)) { $chromelevator = Join-Path $rootDir "chromelevator_x64.exe" }
     if (-not (Test-Path $chromelevator)) {
         Write-Host "  找不到 chromelevator_x64.exe！" -ForegroundColor Red
         Write-Host "  请从以下地址下载并放到脚本目录：" -ForegroundColor DarkGray
@@ -54,8 +85,7 @@ function Refresh-Cookies {
         return
     }
 
-    # Cookie 写到 mpv.exe 所在目录（和脚本位置无关）
-    $scriptDir = $rootDir
+    # Cookie 写到脚本所在目录（和 settings.json 放一起）
     $pyScript = @"
 import json, os
 with open(r"$cookiesJson", "rb") as f:
@@ -232,7 +262,7 @@ function Get-HuyaLiveStatus {
     param($rid, $ckFile)
     # 接口不认房间别名，先从页面取数字房间号，再查官方状态：ON / OFF / REPLAY
     $ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36"
-    $tmp = Join-Path $env:TEMP "bili_live_room.txt"
+    $tmp = Join-Path $env:TEMP "live_room.txt"
     try {
         & curl.exe -s -L --compressed --max-time 15 -A $ua -b $ckFile -o $tmp ("https://www.huya.com/" + $rid) 2>$null
         $pg = Get-Content $tmp -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
@@ -361,7 +391,7 @@ while ($true) {
      if ($choice -eq "5") { Refresh-Cookies; continue }
      if ($choice -eq "1") {
          $platform = "bilibili"
-         $prompt = "房间号，259:1883358196"
+         $prompt = "房间号"
          $ck = $biliCk
      } elseif ($choice -eq "2") {
          $platform = "douyin"
@@ -410,7 +440,8 @@ while ($true) {
             continue
         }
         $dyLines = @($dy | ForEach-Object { "{0}  flv  {1}" -f $_.Name, $_.Host })
-        $fid = Select-FormatId -Lines $dyLines -DefaultId "FULL_HD1"
+        $dyDefault = if ($cfg.LiveFormat) { $cfg.LiveFormat } else { "FULL_HD1" }
+        $fid = Select-FormatId -Lines $dyLines -DefaultId $dyDefault
         $picked = $dy | Where-Object { $_.Name -eq $fid } | Select-Object -First 1
         if (-not $picked) { $picked = $dy[0]; $fid = $picked.Name }
         $streamUrl = $picked.Url
@@ -440,8 +471,8 @@ while ($true) {
     $fmtOut | ForEach-Object { Write-Host $_ }
 
     Write-Host ""
-    # B站默认 source-4（原画 AVC flv 直链）；其他平台用 best
-    $defaultFid = if ($platform -eq 'bilibili') { 'source-4' } else { 'best' }
+    # 默认格式优先取 settings.json（LiveFormat），留空则 B站 source-4、其它平台 best
+    $defaultFid = if ($cfg.LiveFormat) { $cfg.LiveFormat } elseif ($platform -eq 'bilibili') { 'source-4' } else { 'best' }
     $fid = Select-FormatId -Lines $fmtOut -DefaultId $defaultFid
     Write-Host "已选格式: $fid" -ForegroundColor Green
     if ($platform -eq "huya" -and $fid -match '^3-\d') { $fid = $fid -replace '^3-', '14-'; Write-Host "  (虎牙 3-X 线不稳，已改用同画质 14 线: $fid)" -ForegroundColor DarkGray }
@@ -463,29 +494,33 @@ while ($true) {
     }
     }
 
-    $logFile = Join-Path $rootDir "live_player.log"
-    $logLines = @(
-        "=== $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') ==="
-        "Platform: $platform"
-        "Room/Channel: $rid"
-        "Format: $fid"
-        "ytdl output:"
-    ) + @($output) + @("Stream URL: $streamUrl")
-    $logText = ($logLines | ForEach-Object { "$_" }) -join "`r`n"
+    $logFile = $null
+    $logOk = $false
+    if ($cfg.LiveLog) {
+        $logFile = Join-Path $rootDir "live_player.log"
+        $logLines = @(
+            "=== $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') ==="
+            "Platform: $platform"
+            "Room/Channel: $rid"
+            "Format: $fid"
+            "ytdl output:"
+        ) + @($output) + @("Stream URL: $streamUrl")
+        $logText = ($logLines | ForEach-Object { "$_" }) -join "`r`n"
 
-    # 另一个实例若正在播放，它的 Tee-Object 会一直占着 live_player.log；
-    # 写不进去就换本实例自己的日志文件，绝不因为日志失败而影响开播
-    $logOk = $true
-    try {
-        [System.IO.File]::WriteAllText($logFile, $logText + "`r`n")
-    } catch {
-        $logFile = Join-Path $rootDir "live_player_$PID.log"
+        # 另一个实例若正在播放，它的 Tee-Object 会一直占着 live_player.log；
+        # 写不进去就换本实例自己的日志文件，绝不因为日志失败而影响开播
+        $logOk = $true
         try {
             [System.IO.File]::WriteAllText($logFile, $logText + "`r`n")
-            Write-Host "live_player.log 被其它实例占用，本次日志写到 $logFile" -ForegroundColor DarkYellow
         } catch {
-            $logOk = $false
-            Write-Host "日志文件写不了，本次不记录日志（不影响播放）" -ForegroundColor DarkYellow
+            $logFile = Join-Path $rootDir "live_player_$PID.log"
+            try {
+                [System.IO.File]::WriteAllText($logFile, $logText + "`r`n")
+                Write-Host "live_player.log 被其它实例占用，本次日志写到 $logFile" -ForegroundColor DarkYellow
+            } catch {
+                $logOk = $false
+                Write-Host "日志文件写不了，本次不记录日志（不影响播放）" -ForegroundColor DarkYellow
+            }
         }
     }
 
@@ -497,7 +532,7 @@ while ($true) {
         Write-Host ""
         Write-Host "yt-dlp 输出：" -ForegroundColor DarkGray
         $output | ForEach-Object { Write-Host "  $_" -ForegroundColor DarkGray }
-        Write-Host "日志已保存到 $logFile" -ForegroundColor DarkGray
+        if ($logOk) { Write-Host "日志已保存到 $logFile" -ForegroundColor DarkGray }
         Read-Host "按回车返回"
         continue
     }
@@ -525,10 +560,13 @@ while ($true) {
         continue
     }
 
-    # 缓存按你的要求保持 6GB；单个实例实际占约 6.8GB 内存，多开时后来的实例会攒不起来
+    $cacheMB = [int64]$cfg.LiveCacheMB
+    if ($cacheMB -lt 256) { $cacheMB = 256 }
+    $cacheBytes = $cacheMB * 1MB
+    $backBytes = [Math]::Min([int64]500MB, $cacheBytes)
     Write-Host "Playing..." -ForegroundColor Cyan
     # B 站直播：弹幕转字幕。先准备好字幕文件，mpv 启动时就有字幕轨可重载
-    $dmEnabled = ($platform -eq "bilibili")
+    $dmEnabled = ($platform -eq "bilibili") -and [bool]$cfg.LiveDanmaku
     $dmPipe = "lst_mpv_$PID"
     $dmSrt = $null
     $dmDir = $null
@@ -544,11 +582,11 @@ while ($true) {
     $mpvLog = Join-Path $env:TEMP ("live_player_mpv_" + $PID + ".log")
 
     if ($platform -eq "huya") {
-        $mpvArgs = @($u, "--hwdec=$hw", "--input-ipc-server=\\.\pipe\$dmPipe", "--cache=yes", "--demuxer-max-bytes=6442450944", "--demuxer-max-back-bytes=524288000", "--ytdl-format=$fid", "--ytdl-raw-options=cookies=$ck")
+        $mpvArgs = @($u, "--hwdec=$hw", "--input-ipc-server=\\.\pipe\$dmPipe", "--cache=yes", "--demuxer-max-bytes=$cacheBytes", "--demuxer-max-back-bytes=$backBytes", "--ytdl-format=$fid", "--ytdl-raw-options=cookies=$ck")
         # 虎牙 CDN 偶发对首次请求返回 403（约 10%），让 ffmpeg 自动重连重试
         $mpvArgs += @("--stream-lavf-o=reconnect=1,reconnect_streamed=1,reconnect_on_http_error=403,reconnect_on_network_error=1,reconnect_delay_max=8,reconnect_max_retries=8")
     } else {
-        $mpvArgs = @($streamUrl, "--hwdec=$hw", "--no-ytdl", "--input-ipc-server=\\.\pipe\$dmPipe", "--cache=yes", "--demuxer-max-bytes=6442450944", "--demuxer-max-back-bytes=524288000")
+        $mpvArgs = @($streamUrl, "--hwdec=$hw", "--no-ytdl", "--input-ipc-server=\\.\pipe\$dmPipe", "--cache=yes", "--demuxer-max-bytes=$cacheBytes", "--demuxer-max-back-bytes=$backBytes")
         # b 站/Kick/抖音直链同样可能被 CDN 间歇性拒绝，一并启用自动重连
         $mpvArgs += @("--stream-lavf-o=reconnect=1,reconnect_streamed=1,reconnect_on_http_error=403,reconnect_on_network_error=1,reconnect_delay_max=8,reconnect_max_retries=8")
         if ($platform -eq "bilibili") {
@@ -559,7 +597,7 @@ while ($true) {
             $mpvArgs += @("--user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36")
         }
     }
-    $mpvArgs += "--log-file=$mpvLog"
+    if ($cfg.LiveLog) { $mpvArgs += "--log-file=$mpvLog" }
     if ($dmSrt) { $mpvArgs += "--sub-file=$dmSrt" }
 
     # 日志写到本实例刚创建的那个文件上，不会和别的实例抢同一句柄

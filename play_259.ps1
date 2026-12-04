@@ -6,25 +6,54 @@ $rootDir = Split-Path -Parent $scriptDir
 if (-not (Test-Path (Join-Path $rootDir "mpv.exe"))) { $rootDir = $scriptDir }
 $mpv = Join-Path $rootDir "mpv.exe"
 $ydl = "yt-dlp"
-$biliCk = Join-Path $rootDir "bili_cookies.txt"
+$biliCk = Join-Path $scriptDir "bili_cookies.txt"
 if (-not (Test-Path $mpv)) {
     Write-Host "找不到 $mpv，请把脚本放在 mpv.exe 所在目录（或其子目录）里。" -ForegroundColor Red
     Read-Host "按回车退出"
     exit 1
 }
+
+function Get-Settings {
+    # 读取 settings.json（由 settings.ps1 生成）；缺失或损坏时用默认值
+    $cfg = [ordered]@{
+        LiveDanmaku = $true
+        LiveFormat  = ""
+        LiveCacheMB = 6144
+        LiveLog     = $true
+        VodDanmaku  = $true
+        VodSubtitle = $true
+        VodFormat   = "bv*+ba/b"
+        VodCacheMB  = 0
+    }
+    $path = Join-Path $scriptDir "settings.json"
+    if (Test-Path $path) {
+        try {
+            $j = Get-Content $path -Raw -Encoding UTF8 | ConvertFrom-Json
+            foreach ($k in @($cfg.Keys)) {
+                $v = $j.$k
+                if ($null -eq $v) { continue }
+                if ($v -is [bool]) { $cfg[$k] = $v }
+                elseif ($v -is [int] -or $v -is [long] -or $v -is [double]) { $cfg[$k] = [int64]$v }
+                else { $cfg[$k] = "$v" }
+            }
+        } catch { }
+    }
+    return [pscustomobject]$cfg
+}
+$cfg = Get-Settings
 $hw = "d3d11va"
 $room = "1883358196"
-$fid = "source-4"
+$fid = if ($cfg.LiveFormat) { $cfg.LiveFormat } else { "source-4" }
 $u = "https://live.bilibili.com/$room"
 
-Write-Host "正在获取 $room 的原画直链 (source-4)..." -ForegroundColor Cyan
+Write-Host "正在获取 $room 的原画直链 ($fid)..." -ForegroundColor Cyan
 
 $ga = @("-g", "-f", $fid, "--cookies", $biliCk, $u)
 $output = (& $ydl $ga 2>&1)
 $streamUrl = ($output | Where-Object { $_ -match "^https?://" } | Select-Object -First 1)
 
 if (-not $streamUrl) {
-    Write-Host "source-4 不可用，自动回退 best..." -ForegroundColor Yellow
+    Write-Host "$fid 不可用，自动回退 best..." -ForegroundColor Yellow
     $ga2 = @("-g", "-f", "best", "--cookies", $biliCk, $u)
     $output = (& $ydl $ga2 2>&1)
     $streamUrl = ($output | Where-Object { $_ -match "^https?://" } | Select-Object -First 1)
@@ -106,21 +135,24 @@ function Invoke-MpvIpc([string]$Json, [string]$PipeName) {
 
 Write-Host "正在打开 mpv..." -ForegroundColor Cyan
 
+$cacheMB = [int64]$cfg.LiveCacheMB
+if ($cacheMB -lt 256) { $cacheMB = 256 }
+$cacheBytes = $cacheMB * 1MB
+$backBytes = [Math]::Min([int64]500MB, $cacheBytes)
+
 $mpvArgs = @(
     $streamUrl,
     "--hwdec=$hw",
     "--no-ytdl",
     "--input-ipc-server=\\.\pipe\$dmPipe",
     "--cache=yes",
-    # 按你的要求保持 6GB 缓存（原画约可回看 2~3 小时）。
-    # 注意：单个实例实际会占约 6.8GB 私有内存，多开时内存/提交量不够，后来的实例会攒不起来。
-    "--demuxer-max-bytes=6442450944",
-    "--demuxer-max-back-bytes=524288000",
+    "--demuxer-max-bytes=$cacheBytes",
+    "--demuxer-max-back-bytes=$backBytes",
     "--stream-lavf-o=reconnect=1,reconnect_streamed=1,reconnect_on_http_error=403,reconnect_on_network_error=1,reconnect_delay_max=8,reconnect_max_retries=8",
     '--http-header-fields=Referer: https://live.bilibili.com/'
-    "--sub-file=$dmSrt"
-    "--log-file=$(Join-Path $env:TEMP ("live_player_mpv_" + $PID + ".log"))"
 )
+if ($cfg.LiveDanmaku) { $mpvArgs += "--sub-file=$dmSrt" }
+if ($cfg.LiveLog) { $mpvArgs += "--log-file=$(Join-Path $env:TEMP ("live_player_mpv_" + $PID + ".log"))" }
 
 # 已有播放器在跑时不打扰它（不关任何进程），只是提醒一句
 $running = Get-Process -Name mpv -ErrorAction SilentlyContinue
@@ -128,26 +160,29 @@ if ($running) {
     Write-Host "已有 mpv 在运行 (PID $($running.Id -join ', '))，本次会再开一个窗口。" -ForegroundColor Yellow
 }
 
-# 日志（写在 mpv.exe 所在目录，和脚本位置无关）
-$logFile = Join-Path $rootDir "live_player.log"
-$header = @(
-    "=== $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') ==="
-    "Platform: bilibili"
-    "Room: $room"
-    "Format: $fid"
-    "Stream URL: $streamUrl"
-    "mpv args: $mpv $($mpvArgs -join ' ')"
-) -join "`r`n"
-try {
-    [System.IO.File]::WriteAllText($logFile, $header + "`r`n")
-} catch {
-    # 主日志被别的实例占着：换本实例自己的日志，别让这次运行一点记录都不留
-    $logFile = Join-Path $rootDir "live_player_$PID.log"
+# 日志（写在 mpv.exe 所在目录；settings.json 里可关闭）
+$logFile = $null
+if ($cfg.LiveLog) {
+    $logFile = Join-Path $rootDir "live_player.log"
+    $header = @(
+        "=== $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') ==="
+        "Platform: bilibili"
+        "Room: $room"
+        "Format: $fid"
+        "Stream URL: $streamUrl"
+        "mpv args: $mpv $($mpvArgs -join ' ')"
+    ) -join "`r`n"
     try {
         [System.IO.File]::WriteAllText($logFile, $header + "`r`n")
-        Write-Host "live_player.log 被其它实例占用，本次日志写到 $logFile" -ForegroundColor DarkYellow
     } catch {
-        Write-Host "日志文件写不了，本次不记录日志（不影响播放）" -ForegroundColor DarkYellow
+        # 主日志被别的实例占着：换本实例自己的日志，别让这次运行一点记录都不留
+        $logFile = Join-Path $rootDir "live_player_$PID.log"
+        try {
+            [System.IO.File]::WriteAllText($logFile, $header + "`r`n")
+            Write-Host "live_player.log 被其它实例占用，本次日志写到 $logFile" -ForegroundColor DarkYellow
+        } catch {
+            Write-Host "日志文件写不了，本次不记录日志（不影响播放）" -ForegroundColor DarkYellow
+        }
     }
 }
 
@@ -155,6 +190,7 @@ try {
 $quotedArgs = $mpvArgs | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }
 $mpvProc = Start-Process -FilePath $mpv -ArgumentList $quotedArgs -PassThru
 
+if ($cfg.LiveDanmaku) {
 Write-Host "弹幕将以字幕形式实时显示；按 Esc 停止刷新弹幕（mpv 继续播放）..." -ForegroundColor DarkGray
 $ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36"
 $dmApi = "https://api.live.bilibili.com/xlive/web-room/v1/dM/gethistory?roomid=$room"
@@ -223,3 +259,8 @@ while ($true) {
 }
 
 if (Test-Path $dmDir) { Remove-Item $dmDir -Recurse -Force -ErrorAction SilentlyContinue }
+} else {
+    # 不加载弹幕时仍然等播完再退出，行为与原来一致（不关闭任何进程）
+    $mpvProc.WaitForExit()
+    if (Test-Path $dmDir) { Remove-Item $dmDir -Recurse -Force -ErrorAction SilentlyContinue }
+}

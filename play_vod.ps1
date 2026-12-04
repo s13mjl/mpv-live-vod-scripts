@@ -7,7 +7,37 @@ $rootDir = Split-Path -Parent $scriptDir
 if (-not (Test-Path (Join-Path $rootDir "mpv.exe"))) { $rootDir = $scriptDir }
 $mpv = Join-Path $rootDir "mpv.exe"
 $ydl = "yt-dlp"
-$biliCk = Join-Path $rootDir "bili_cookies.txt"
+$biliCk = Join-Path $scriptDir "bili_cookies.txt"
+
+function Get-Settings {
+    # 读取 settings.json（由 settings.ps1 生成）；缺失或损坏时用默认值
+    $cfg = [ordered]@{
+        LiveDanmaku = $true
+        LiveFormat  = ""
+        LiveCacheMB = 6144
+        LiveLog     = $true
+        VodDanmaku  = $true
+        VodSubtitle = $true
+        VodFormat   = "bv*+ba/b"
+        VodCacheMB  = 0
+    }
+    $path = Join-Path $scriptDir "settings.json"
+    if (Test-Path $path) {
+        try {
+            $j = Get-Content $path -Raw -Encoding UTF8 | ConvertFrom-Json
+            foreach ($k in @($cfg.Keys)) {
+                $v = $j.$k
+                if ($null -eq $v) { continue }
+                if ($v -is [bool]) { $cfg[$k] = $v }
+                elseif ($v -is [int] -or $v -is [long] -or $v -is [double]) { $cfg[$k] = [int64]$v }
+                else { $cfg[$k] = "$v" }
+            }
+        } catch { }
+    }
+    return [pscustomobject]$cfg
+}
+$cfg = Get-Settings
+$vodFormat = if ($cfg.VodFormat) { $cfg.VodFormat } else { "bv*+ba/b" }
 
 $inp = Read-Host "输入 BV 号 / av 号 / 视频链接 (q=退出)"
 if (-not $inp) { exit 1 }
@@ -82,8 +112,8 @@ if ($pages.Count -gt 1) {
 $ck = @()
 if (Test-Path $biliCk) { $ck = @("--cookies", $biliCk) }
 
-Write-Host "解析最高画质 (bv*+ba/b)..." -ForegroundColor Cyan
-$raw = (& $ydl -j --no-warnings -f "bv*+ba/b" @ck $u 2>$null | Out-String)
+Write-Host "解析最高画质 ($vodFormat)..." -ForegroundColor Cyan
+$raw = (& $ydl -j --no-warnings -f $vodFormat @ck $u 2>$null | Out-String)
 
 $videoUrl = $null
 $audioUrl = $null
@@ -108,7 +138,7 @@ if ($info) {
 
 # JSON 里没拿到直链时退回 -g（一行视频、一行音频）
 if (-not $videoUrl) {
-    $lines = @(& $ydl -g --no-warnings -f "bv*+ba/b" @ck $u 2>$null | Where-Object { $_ -match "^https?://" })
+    $lines = @(& $ydl -g --no-warnings -f $vodFormat @ck $u 2>$null | Where-Object { $_ -match "^https?://" })
     if ($lines.Count -ge 1) { $videoUrl = $lines[0] }
     if ($lines.Count -ge 2) { $audioUrl = $lines[1] }
 }
@@ -215,28 +245,31 @@ function Convert-DanmakuToSrt {
 
 $subFiles = @()
 
-# 1) 弹幕：默认总是加载
-$dmBase = Join-Path $subDir "danmaku"
-$dmArgs = @("--skip-download", "--write-subs", "--sub-langs", "danmaku", "--sub-format", "xml", "-o", $dmBase, "--no-warnings") + $ck + @($u)
-& $ydl @dmArgs 2>&1 | Out-Null
-$dmXml = Get-ChildItem "$dmBase*" -ErrorAction SilentlyContinue | Select-Object -First 1
-if ($dmXml) {
-    $dmSrt = Join-Path $subDir "danmaku.srt"
-    $dmCount = Convert-DanmakuToSrt -XmlPath $dmXml.FullName -OutPath $dmSrt
-    if ($dmCount -gt 0) {
-        $subFiles += $dmSrt
-        Write-Host ("弹幕已转为字幕轨：{0} 条，每条显示 2 秒" -f $dmCount) -ForegroundColor Green
+# 1) 弹幕：默认总是加载（可在 settings.json 关闭）
+if ($cfg.VodDanmaku) {
+    $dmBase = Join-Path $subDir "danmaku"
+    $dmArgs = @("--skip-download", "--write-subs", "--sub-langs", "danmaku", "--sub-format", "xml", "-o", $dmBase, "--no-warnings") + $ck + @($u)
+    & $ydl @dmArgs 2>&1 | Out-Null
+    $dmXml = Get-ChildItem "$dmBase*" -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($dmXml) {
+        $dmSrt = Join-Path $subDir "danmaku.srt"
+        $dmCount = Convert-DanmakuToSrt -XmlPath $dmXml.FullName -OutPath $dmSrt
+        if ($dmCount -gt 0) {
+            $subFiles += $dmSrt
+            Write-Host ("弹幕已转为字幕轨：{0} 条，每条显示 2 秒" -f $dmCount) -ForegroundColor Green
+        } else {
+            Write-Host "该视频没有弹幕，跳过弹幕字幕。" -ForegroundColor DarkGray
+        }
     } else {
-        Write-Host "该视频没有弹幕，跳过弹幕字幕。" -ForegroundColor DarkGray
+        Write-Host "取不到弹幕，本次没有弹幕字幕。" -ForegroundColor DarkGray
     }
-} else {
-    Write-Host "取不到弹幕，本次没有弹幕字幕。" -ForegroundColor DarkGray
 }
 
 # 2) 视频自带字幕：单份自动加载；多份可选单条或全部
 # 必须用 @() 包一层：函数只有 1 条结果时返回的是单个对象，
 # 单个对象的 .Count 取不到值，会把"有 1 份字幕"误判成"没有字幕"
-$subLangs = @(Get-SubtitleLangs -Url $u -CookieArgs $ck)
+$subLangs = @()
+if ($cfg.VodSubtitle) { $subLangs = @(Get-SubtitleLangs -Url $u -CookieArgs $ck) }
 $chosenList = @()
 if ($subLangs.Count -eq 1) {
     $chosenList = @($subLangs[0])
@@ -302,6 +335,9 @@ function Get-CacheBudget {
 }
 
 $wantBytes = $cacheBytes
+# settings.json 里可以给视频缓存设一个固定上限（0 = 按视频大小自适应）
+$cfgCap = [int64]$cfg.VodCacheMB * 1MB
+if ($cfgCap -gt 0 -and $wantBytes -gt $cfgCap) { $wantBytes = $cfgCap }
 $cacheBytes = Get-CacheBudget -WantBytes $wantBytes
 
 if ($totalBytes -gt 0) {
