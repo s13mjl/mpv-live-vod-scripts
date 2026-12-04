@@ -6,6 +6,10 @@ cookies.txt
 # 本地个人设置
 settings.json
 
+# 个人快速播放脚本与配置（settings.ps1 生成）
+/play_259.ps1
+quick_live.json
+
 # 本地备份 / 临时文件
 *.bak.*
 *.bak

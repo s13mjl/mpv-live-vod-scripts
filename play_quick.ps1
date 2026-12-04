@@ -1,4 +1,7 @@
-﻿# play_259.ps1 — 一键用 mpv 播放 B站 1883358196 房间原画直播
+﻿# play_quick.ps1 — 快速播放直播的公共引擎
+# 由 settings.ps1 生成的 play_<名字>.ps1 调用；各脚本的设置在 quick_live.json 里
+param([string]$Entry)
+
 # 脚本可以放在 mpv 目录下的子文件夹里：优先用上一级目录（mpv.exe 所在处）的资源，
 # 找不到就退回脚本自身目录，两种情况都能直接运行
 $scriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
@@ -16,14 +19,18 @@ if (-not (Test-Path $mpv)) {
 function Get-Settings {
     # 读取 settings.json（由 settings.ps1 生成）；缺失或损坏时用默认值
     $cfg = [ordered]@{
-        LiveDanmaku = $true
-        LiveFormat  = ""
-        LiveCacheMB = 6144
-        LiveLog     = $true
-        VodDanmaku  = $true
-        VodSubtitle = $true
-        VodFormat   = "bv*+ba/b"
-        VodCacheMB  = 0
+        LiveDanmaku         = $true
+        LiveFormat          = ""
+        LiveFormatBilibili  = ""
+        LiveFormatDouyin    = ""
+        LiveFormatKick      = ""
+        LiveFormatHuya      = ""
+        LiveCacheMB         = 6144
+        LiveLog             = $true
+        VodDanmaku          = $true
+        VodSubtitle         = $true
+        VodFormat           = "bv*+ba/b"
+        VodCacheMB          = 0
     }
     $path = Join-Path $scriptDir "settings.json"
     if (Test-Path $path) {
@@ -41,12 +48,60 @@ function Get-Settings {
     return [pscustomobject]$cfg
 }
 $cfg = Get-Settings
+
+# ---- 读取快速播放条目的独立设置 ----
+$quickPath = Join-Path $scriptDir "quick_live.json"
+$entries = @{}
+if (Test-Path $quickPath) {
+    try {
+        $obj = Get-Content $quickPath -Raw -Encoding UTF8 | ConvertFrom-Json
+        foreach ($p in $obj.PSObject.Properties) { $entries[$p.Name] = $p.Value }
+    } catch { }
+}
+
+if (-not $Entry) {
+    Write-Host "缺少条目名：请运行由 settings.ps1 生成的 play_<名字>.ps1，不要直接运行 play_quick.ps1。" -ForegroundColor Red
+    Read-Host "按回车退出"
+    exit 1
+}
+$q = $entries[$Entry]
+if (-not $q) {
+    Write-Host "quick_live.json 里找不到条目 $Entry。" -ForegroundColor Red
+    Write-Host "请运行 settings.ps1 的「快速播放直播」重新创建。" -ForegroundColor DarkGray
+    Read-Host "按回车退出"
+    exit 1
+}
+
+$name = if ($q.Name) { "$($q.Name)" } else { $Entry }
+$room = "$($q.Room)".Trim()
+if ($room -notmatch '^\d+$') {
+    Write-Host "房间号无效：$room（应为纯数字）" -ForegroundColor Red
+    Read-Host "按回车退出"
+    exit 1
+}
+$platform = if ($q.Platform) { "$($q.Platform)" } else { "bilibili" }
+if ($platform -ne "bilibili") {
+    Write-Host "当前快速播放只支持 B站（条目平台：$platform）" -ForegroundColor Red
+    Read-Host "按回车退出"
+    exit 1
+}
+
+$dmEnabled = if ($null -ne $q.Danmaku) { [bool]$q.Danmaku } else { [bool]$cfg.LiveDanmaku }
+$logEnabled = if ($null -ne $q.Log) { [bool]$q.Log } else { [bool]$cfg.LiveLog }
+$cacheMB = [int64]$q.CacheMB
+if ($cacheMB -le 0) { $cacheMB = [int64]$cfg.LiveCacheMB }
+if ($cacheMB -lt 256) { $cacheMB = 256 }
+
+$qFmt = "$($q.Format)"
+if ($qFmt) { $fid = $qFmt }
+elseif ($cfg.LiveFormatBilibili) { $fid = $cfg.LiveFormatBilibili }
+elseif ($cfg.LiveFormat) { $fid = $cfg.LiveFormat }
+else { $fid = "source-4" }
+
 $hw = "d3d11va"
-$room = "1883358196"
-$fid = if ($cfg.LiveFormat) { $cfg.LiveFormat } else { "source-4" }
 $u = "https://live.bilibili.com/$room"
 
-Write-Host "正在获取 $room 的原画直链 ($fid)..." -ForegroundColor Cyan
+Write-Host "正在获取 $name（房间 $room）的直链 ($fid)..." -ForegroundColor Cyan
 
 $ga = @("-g", "-f", $fid, "--cookies", $biliCk, $u)
 $output = (& $ydl $ga 2>&1)
@@ -135,8 +190,6 @@ function Invoke-MpvIpc([string]$Json, [string]$PipeName) {
 
 Write-Host "正在打开 mpv..." -ForegroundColor Cyan
 
-$cacheMB = [int64]$cfg.LiveCacheMB
-if ($cacheMB -lt 256) { $cacheMB = 256 }
 $cacheBytes = $cacheMB * 1MB
 $backBytes = [Math]::Min([int64]500MB, $cacheBytes)
 
@@ -151,8 +204,8 @@ $mpvArgs = @(
     "--stream-lavf-o=reconnect=1,reconnect_streamed=1,reconnect_on_http_error=403,reconnect_on_network_error=1,reconnect_delay_max=8,reconnect_max_retries=8",
     '--http-header-fields=Referer: https://live.bilibili.com/'
 )
-if ($cfg.LiveDanmaku) { $mpvArgs += "--sub-file=$dmSrt" }
-if ($cfg.LiveLog) { $mpvArgs += "--log-file=$(Join-Path $env:TEMP ("live_player_mpv_" + $PID + ".log"))" }
+if ($dmEnabled) { $mpvArgs += "--sub-file=$dmSrt" }
+if ($logEnabled) { $mpvArgs += "--log-file=$(Join-Path $env:TEMP ("live_player_mpv_" + $PID + ".log"))" }
 
 # 已有播放器在跑时不打扰它（不关任何进程），只是提醒一句
 $running = Get-Process -Name mpv -ErrorAction SilentlyContinue
@@ -160,12 +213,13 @@ if ($running) {
     Write-Host "已有 mpv 在运行 (PID $($running.Id -join ', '))，本次会再开一个窗口。" -ForegroundColor Yellow
 }
 
-# 日志（写在 mpv.exe 所在目录；settings.json 里可关闭）
+# 日志（写在 mpv.exe 所在目录；可在 settings.ps1 的快速播放设置里关闭）
 $logFile = $null
-if ($cfg.LiveLog) {
+if ($logEnabled) {
     $logFile = Join-Path $rootDir "live_player.log"
     $header = @(
         "=== $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') ==="
+        "Quick: $name ($Entry)"
         "Platform: bilibili"
         "Room: $room"
         "Format: $fid"
@@ -190,77 +244,77 @@ if ($cfg.LiveLog) {
 $quotedArgs = $mpvArgs | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }
 $mpvProc = Start-Process -FilePath $mpv -ArgumentList $quotedArgs -PassThru
 
-if ($cfg.LiveDanmaku) {
-Write-Host "弹幕将以字幕形式实时显示；按 Esc 停止刷新弹幕（mpv 继续播放）..." -ForegroundColor DarkGray
-$ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36"
-$dmApi = "https://api.live.bilibili.com/xlive/web-room/v1/dM/gethistory?roomid=$room"
-$ckArgs = @()
-if (Test-Path $biliCk) { $ckArgs = @("-b", $biliCk) }
+if ($dmEnabled) {
+    Write-Host "弹幕将以字幕形式实时显示；按 Esc 停止刷新弹幕（mpv 继续播放）..." -ForegroundColor DarkGray
+    $ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36"
+    $dmApi = "https://api.live.bilibili.com/xlive/web-room/v1/dM/gethistory?roomid=$room"
+    $ckArgs = @()
+    if (Test-Path $biliCk) { $ckArgs = @("-b", $biliCk) }
 
-$seen = @{}
-$cues = New-Object System.Collections.ArrayList
-$pending = $null
-while ($true) {
-    Start-Sleep -Milliseconds 1000
-    if ($mpvProc.HasExited) { break }
-    $keyPressed = $false
-    try { $keyPressed = [Console]::KeyAvailable } catch { }
-    if ($keyPressed) {
-        $k = $null
-        try { $k = [Console]::ReadKey($true) } catch { }
-        if ($k -and $k.Key -eq [ConsoleKey]::Escape) { break }
-    }
+    $seen = @{}
+    $cues = New-Object System.Collections.ArrayList
+    $pending = $null
+    while ($true) {
+        Start-Sleep -Milliseconds 1000
+        if ($mpvProc.HasExited) { break }
+        $keyPressed = $false
+        try { $keyPressed = [Console]::KeyAvailable } catch { }
+        if ($keyPressed) {
+            $k = $null
+            try { $k = [Console]::ReadKey($true) } catch { }
+            if ($k -and $k.Key -eq [ConsoleKey]::Escape) { break }
+        }
 
-    # 拉最新一批弹幕，只保留没见过的
-    try {
-        & curl.exe -s --max-time 5 -A $ua -e "https://live.bilibili.com/" @ckArgs -o $dmJson $dmApi 2>$null
-        if (Test-Path $dmJson) {
-            $j = [System.IO.File]::ReadAllText($dmJson, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
-            if ($j.code -eq 0) {
-                foreach ($m in @($j.data.room)) {
-                    $id = [string]$m.id_str
-                    if (-not $id) { $id = "{0}|{1}|{2}" -f $m.nickname, $m.timeline, $m.text }
-                    if ($seen.ContainsKey($id)) { continue }
-                    $seen[$id] = $true
-                    $txt = (([string]$m.text) -replace '\s+', ' ').Trim()
-                    # 直播只追最新一条：积压的旧弹幕直接丢，避免字幕越落越远
-                    if ($txt) { $pending = $txt }
+        # 拉最新一批弹幕，只保留没见过的
+        try {
+            & curl.exe -s --max-time 5 -A $ua -e "https://live.bilibili.com/" @ckArgs -o $dmJson $dmApi 2>$null
+            if (Test-Path $dmJson) {
+                $j = [System.IO.File]::ReadAllText($dmJson, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+                if ($j.code -eq 0) {
+                    foreach ($m in @($j.data.room)) {
+                        $id = [string]$m.id_str
+                        if (-not $id) { $id = "{0}|{1}|{2}" -f $m.nickname, $m.timeline, $m.text }
+                        if ($seen.ContainsKey($id)) { continue }
+                        $seen[$id] = $true
+                        $txt = (([string]$m.text) -replace '\s+', ' ').Trim()
+                        # 直播只追最新一条：积压的旧弹幕直接丢，避免字幕越落越远
+                        if ($txt) { $pending = $txt }
+                    }
                 }
             }
-        }
-    } catch { }
+        } catch { }
 
-    # 每轮都取一次播放位置：既用于写入弹幕，也用于发现用户拖动了进度条
-    $r = Invoke-MpvIpc '{"command":["get_property","time-pos"],"request_id":1}' $dmPipe
-    $pos = $null
-    if ($r -and $r.error -eq "success") { $pos = [double]$r.data }
+        # 每轮都取一次播放位置：既用于写入弹幕，也用于发现用户拖动了进度条
+        $r = Invoke-MpvIpc '{"command":["get_property","time-pos"],"request_id":1}' $dmPipe
+        $pos = $null
+        if ($r -and $r.error -eq "success") { $pos = [double]$r.data }
 
-    if ($null -ne $pos -and $pending) {
-        # 弹幕对应的是"此刻直播画面"的内容，而播放器通常落后直播边缘（缓存、暂停、拖动都会改变滞后量）。
-        # 所以要把字幕安排在"直播边缘时刻"(demuxer-cache-time)，等画播到那里再显示；
-        # 若按当前播放位置写，字幕就会提前一个滞后量，一快进/回退就会整体错位。
-        $edge = $null
-        $ec = Invoke-MpvIpc '{"command":["get_property","demuxer-cache-time"],"request_id":1}' $dmPipe
-        if ($ec -and $ec.error -eq "success") { $edge = [double]$ec.data }
-        $slot = if ($null -ne $edge -and $edge -gt $pos) { $edge } else { $pos }
-        $s = $slot
-        $e = $s + 2
-        $conflict = $false
-        foreach ($c in $cues) {
-            if ($s -lt $c.E -and $e -gt $c.S) { $conflict = $true; break }
+        if ($null -ne $pos -and $pending) {
+            # 弹幕对应的是"此刻直播画面"的内容，而播放器通常落后直播边缘（缓存、暂停、拖动都会改变滞后量）。
+            # 所以要把字幕安排在"直播边缘时刻"(demuxer-cache-time)，等画播到那里再显示；
+            # 若按当前播放位置写，字幕就会提前一个滞后量，一快进/回退就会整体错位。
+            $edge = $null
+            $ec = Invoke-MpvIpc '{"command":["get_property","demuxer-cache-time"],"request_id":1}' $dmPipe
+            if ($ec -and $ec.error -eq "success") { $edge = [double]$ec.data }
+            $slot = if ($null -ne $edge -and $edge -gt $pos) { $edge } else { $pos }
+            $s = $slot
+            $e = $s + 2
+            $conflict = $false
+            foreach ($c in $cues) {
+                if ($s -lt $c.E -and $e -gt $c.S) { $conflict = $true; break }
+            }
+            if (-not $conflict) {
+                [void]$cues.Add([pscustomobject]@{ S = $s; E = $e; T = $pending })
+                Write-DanmakuSrt -Cues $cues -Path $dmSrt
+                Invoke-MpvIpc '{"command":["sub-reload"],"request_id":1}' $dmPipe | Out-Null
+            }
+            $pending = $null
         }
-        if (-not $conflict) {
-            [void]$cues.Add([pscustomobject]@{ S = $s; E = $e; T = $pending })
-            Write-DanmakuSrt -Cues $cues -Path $dmSrt
-            Invoke-MpvIpc '{"command":["sub-reload"],"request_id":1}' $dmPipe | Out-Null
-        }
-        $pending = $null
     }
-}
 
-if (Test-Path $dmDir) { Remove-Item $dmDir -Recurse -Force -ErrorAction SilentlyContinue }
+    if (Test-Path $dmDir) { Remove-Item $dmDir -Recurse -Force -ErrorAction SilentlyContinue }
 } else {
-    # 不加载弹幕时仍然等播完再退出，行为与原来一致（不关闭任何进程）
+    # 不加载弹幕时仍然等播完再退出（不关闭任何进程）
     $mpvProc.WaitForExit()
     if (Test-Path $dmDir) { Remove-Item $dmDir -Recurse -Force -ErrorAction SilentlyContinue }
 }
