@@ -256,7 +256,8 @@ if ($dmEnabled) {
 
     $seen = @{}
     $cues = New-Object System.Collections.ArrayList
-    $pending = $null
+    # 用队列保存新弹幕：上一条显示满 2 秒后，下一条紧接着开始，避免出现空档
+    $queue = New-Object System.Collections.Queue
     while ($true) {
         Start-Sleep -Milliseconds 1000
         if ($mpvProc.HasExited) { break }
@@ -282,8 +283,7 @@ if ($dmEnabled) {
                         $txt = (([string]$m.text) -replace '\s+', ' ').Trim()
                         # 过滤 [xxx] 形式的表情弹幕（可在 settings.ps1 里开关）
                         if ($cfg.LiveFilterEmoticon -and $txt -match '^\[.*\]$') { continue }
-                        # 直播只追最新一条：积压的旧弹幕直接丢，避免字幕越落越远
-                        if ($txt) { $pending = $txt }
+                        if ($txt) { $queue.Enqueue($txt) }
                     }
                 }
             }
@@ -294,7 +294,7 @@ if ($dmEnabled) {
         $pos = $null
         if ($r -and $r.error -eq "success") { $pos = [double]$r.data }
 
-        if ($null -ne $pos -and $pending) {
+        if ($null -ne $pos -and $queue.Count -gt 0) {
             # 弹幕对应的是"此刻直播画面"的内容，而播放器通常落后直播边缘（缓存、暂停、拖动都会改变滞后量）。
             # 所以要把字幕安排在"直播边缘时刻"(demuxer-cache-time)，等画播到那里再显示；
             # 若按当前播放位置写，字幕就会提前一个滞后量，一快进/回退就会整体错位。
@@ -302,18 +302,19 @@ if ($dmEnabled) {
             $ec = Invoke-MpvIpc '{"command":["get_property","demuxer-cache-time"],"request_id":1}' $dmPipe
             if ($ec -and $ec.error -eq "success") { $edge = [double]$ec.data }
             $slot = if ($null -ne $edge -and $edge -gt $pos) { $edge } else { $pos }
-            $s = $slot
-            $e = $s + 2
-            $conflict = $false
-            foreach ($c in $cues) {
-                if ($s -lt $c.E -and $e -gt $c.S) { $conflict = $true; break }
+            # 每一条显示 2 秒，下一条从上一个人结束的时刻开始，中间不留空隙
+            $start = $slot
+            if ($cues.Count -gt 0) {
+                $lastEnd = [double]$cues[$cues.Count - 1].E
+                if ($lastEnd -gt $start) { $start = $lastEnd }
             }
-            if (-not $conflict) {
-                [void]$cues.Add([pscustomobject]@{ S = $s; E = $e; T = $pending })
-                Write-DanmakuSrt -Cues $cues -Path $dmSrt
-                Invoke-MpvIpc '{"command":["sub-reload"],"request_id":1}' $dmPipe | Out-Null
+            while ($queue.Count -gt 0) {
+                $text = [string]$queue.Dequeue()
+                [void]$cues.Add([pscustomobject]@{ S = $start; E = $start + 2; T = $text })
+                $start += 2
             }
-            $pending = $null
+            Write-DanmakuSrt -Cues $cues -Path $dmSrt
+            Invoke-MpvIpc '{"command":["sub-reload"],"request_id":1}' $dmPipe | Out-Null
         }
     }
 
