@@ -14,10 +14,10 @@ mpv\                          ← 文件夹名随意
    ├─ play_live.ps1
    ├─ play_vod.ps1
    ├─ lib\
-   │  └─ play_quick.ps1        ← 快速播放直播的公共引擎（不能直接运行）
+   │  ├─ play_quick.ps1        ← 快速播放直播的公共引擎（不能直接运行）
+   │  ├─ settings.json         ← 保存设置后生成
+   │  └─ quick_live.json       ← 快速播放脚本的配置（个人，不提交）
    ├─ settings.ps1
-   ├─ settings.json           ← 保存设置后生成
-   ├─ quick_live.json         ← 快速播放脚本的配置（个人，不提交）
    ├─ play_<名字>.ps1         ← 快速播放脚本（个人，不提交）
    ├─ play_259.ps1            ← 个人快速脚本示例（不提交）
    ├─ cookies\                 ← Cookie 都放这个文件夹
@@ -28,7 +28,7 @@ mpv\                          ← 文件夹名随意
 ```
 
 脚本会自动向上找 `mpv.exe`：放在 mpv 目录的任意子文件夹里都能运行；直接和 `mpv.exe` 放在一起也可以。
-Cookie 和 `settings.json` 与脚本放在同一目录，整个文件夹搬走时一起带走；Cookie 具体放在 `cookies` 子目录里。
+设置和快速脚本的配置（`settings.json`、`quick_live.json`）都放在 `lib` 子目录，Cookie 放在 `cookies` 子目录，整个文件夹搬走时一起带走。
 
 ## 环境要求
 
@@ -42,7 +42,7 @@ Cookie 和 `settings.json` 与脚本放在同一目录，整个文件夹搬走�
 
 ## settings.ps1 — 统一设置
 
-运行 `settings.ps1`，按数字修改，`s` 保存并退出（写入同目录的 `settings.json`）：
+运行 `settings.ps1`，按数字修改，`s` 保存并退出（写入 `lib\settings.json`）：
 
 | 设置项 | 说明 |
 | --- | --- |
@@ -67,7 +67,7 @@ Cookie 和 `settings.json` 与脚本放在同一目录，整个文件夹搬走�
 - 选中列表里的序号，可以单独修改这个脚本的：缓存上限、是否加载弹幕、流格式、是否记录日志；也可以删除
 - **m. 多选脚本，统一修改同一个设置**：输入序号（如 `1,3`）或 `a` 全选，再把某一项设置成同一个值
 - 生成的脚本通过 `lib\play_quick.ps1` 播放，**不要删除或移动 `lib` 文件夹**
-- 生成脚本时会自动把文件名写入 `.git/info/exclude`，`quick_live.json` 也已加入 `.gitignore`，避免个人直播间信息被误提交
+- 生成脚本时会自动把文件名写入 `.git/info/exclude`，`lib\quick_live.json` 也已加入 `.gitignore`，避免个人直播间信息被误提交
 - `play_259.ps1` 属于这种个人快速脚本，不纳入公开仓库
 
 ## 脚本说明

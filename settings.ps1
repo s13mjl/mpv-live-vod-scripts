@@ -1,9 +1,11 @@
 ﻿# settings.ps1 — 调整播放脚本的默认行为
-# 设置保存在同目录的 settings.json；play_live.ps1 / play_259.ps1 / play_vod.ps1 启动时读取
+# 设置保存在 lib\settings.json；play_live.ps1 / play_259.ps1 / play_vod.ps1 启动时读取
 
 $scriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
-$cfgPath = Join-Path $scriptDir "settings.json"
-$quickPath = Join-Path $scriptDir "quick_live.json"
+$libDir = Join-Path $scriptDir "lib"
+if (-not (Test-Path $libDir)) { New-Item -ItemType Directory -Path $libDir -Force | Out-Null }
+$cfgPath = Join-Path $libDir "settings.json"
+$quickPath = Join-Path $libDir "quick_live.json"
 
 $platformList = @(
     [pscustomobject]@{ Key = 'LiveFormatBilibili'; Name = 'B站 (Bilibili)'; Default = 'source-4' }

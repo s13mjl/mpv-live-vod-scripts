@@ -34,7 +34,7 @@ function Get-Settings {
         VodFormat           = "bv*+ba/b"
         VodCacheMB          = 0
     }
-    $path = Join-Path $scriptDir "settings.json"
+    $path = Join-Path $libDir "settings.json"
     if (Test-Path $path) {
         try {
             $j = Get-Content $path -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -52,7 +52,7 @@ function Get-Settings {
 $cfg = Get-Settings
 
 # ---- 读取快速播放条目的独立设置 ----
-$quickPath = Join-Path $scriptDir "quick_live.json"
+$quickPath = Join-Path $libDir "quick_live.json"
 $entries = @{}
 if (Test-Path $quickPath) {
     try {

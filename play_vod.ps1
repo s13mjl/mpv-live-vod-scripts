@@ -23,7 +23,7 @@ function Get-Settings {
         VodFormat   = "bv*+ba/b"
         VodCacheMB  = 0
     }
-    $path = Join-Path $scriptDir "settings.json"
+    $path = Join-Path $scriptDir "lib\settings.json"
     if (Test-Path $path) {
         try {
             $j = Get-Content $path -Raw -Encoding UTF8 | ConvertFrom-Json
