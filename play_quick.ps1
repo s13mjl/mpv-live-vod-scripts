@@ -9,7 +9,9 @@ $rootDir = Split-Path -Parent $scriptDir
 if (-not (Test-Path (Join-Path $rootDir "mpv.exe"))) { $rootDir = $scriptDir }
 $mpv = Join-Path $rootDir "mpv.exe"
 $ydl = "yt-dlp"
-$biliCk = Join-Path $scriptDir "bili_cookies.txt"
+# Cookie 统一放在脚本目录下的 cookies 文件夹
+$cookieDir = Join-Path $scriptDir "cookies"
+$biliCk = Join-Path $cookieDir "bili_cookies.txt"
 if (-not (Test-Path $mpv)) {
     Write-Host "找不到 $mpv，请把脚本放在 mpv.exe 所在目录（或其子目录）里。" -ForegroundColor Red
     Read-Host "按回车退出"

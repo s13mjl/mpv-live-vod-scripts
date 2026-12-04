@@ -7,7 +7,9 @@ $rootDir = Split-Path -Parent $scriptDir
 if (-not (Test-Path (Join-Path $rootDir "mpv.exe"))) { $rootDir = $scriptDir }
 $mpv = Join-Path $rootDir "mpv.exe"
 $ydl = "yt-dlp"
-$biliCk = Join-Path $scriptDir "bili_cookies.txt"
+# Cookie 统一放在脚本目录下的 cookies 文件夹
+$cookieDir = Join-Path $scriptDir "cookies"
+$biliCk = Join-Path $cookieDir "bili_cookies.txt"
 
 function Get-Settings {
     # 读取 settings.json（由 settings.ps1 生成）；缺失或损坏时用默认值

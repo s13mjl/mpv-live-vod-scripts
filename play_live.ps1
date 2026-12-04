@@ -6,11 +6,12 @@ $rootDir = Split-Path -Parent $scriptDir
 if (-not (Test-Path (Join-Path $rootDir "mpv.exe"))) { $rootDir = $scriptDir }
 $mpv = Join-Path $rootDir "mpv.exe"
 $ydl = "yt-dlp"
-# Cookie 与脚本放在同一目录（整个文件夹搬走时一起带走）
-$biliCk = Join-Path $scriptDir "bili_cookies.txt"
-$kickCk = Join-Path $scriptDir "kick_cookies.txt"
-$douyinCk = Join-Path $scriptDir "douyin_cookies.txt"
-$huyaCk = Join-Path $scriptDir "huya_cookies.txt"
+# Cookie 统一放在脚本目录下的 cookies 文件夹
+$cookieDir = Join-Path $scriptDir "cookies"
+$biliCk = Join-Path $cookieDir "bili_cookies.txt"
+$kickCk = Join-Path $cookieDir "kick_cookies.txt"
+$douyinCk = Join-Path $cookieDir "douyin_cookies.txt"
+$huyaCk = Join-Path $cookieDir "huya_cookies.txt"
 $hw = "d3d11va"
 if (-not (Test-Path $mpv)) {
     Write-Host "找不到 $mpv，请把脚本放在 mpv.exe 所在目录（或其子目录）里。" -ForegroundColor Red
@@ -101,7 +102,8 @@ function Refresh-Cookies {
         return
     }
 
-    # Cookie 写到脚本所在目录（和 settings.json 放一起）
+    # Cookie 写到脚本目录下的 cookies 文件夹
+    if (-not (Test-Path $cookieDir)) { New-Item -ItemType Directory -Path $cookieDir -Force | Out-Null }
     $pyScript = @"
 import json, os
 with open(r"$cookiesJson", "rb") as f:
@@ -120,7 +122,7 @@ for name, (host_suffix, needed_names) in targets.items():
         matched = [c for c in matched if c["name"] in needed_names]
     if not matched:
         continue
-    out_path = os.path.join(r"$scriptDir", name + "_cookies.txt")
+    out_path = os.path.join(r"$cookieDir", name + "_cookies.txt")
     lines = ["# Netscape HTTP Cookie File", "# This is a generated file!  Do not edit.", ""]
     for c in matched:
         exp = c.get("expires", 0)

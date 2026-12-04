@@ -19,14 +19,15 @@ mpv\                          ← 文件夹名随意
    ├─ quick_live.json         ← 快速播放脚本的配置（个人，不提交）
    ├─ play_<名字>.ps1         ← 快速播放脚本（个人，不提交）
    ├─ play_259.ps1            ← 个人快速脚本示例（不提交）
-   ├─ bili_cookies.txt        ← 可选，Cookie 与脚本同级
-   ├─ douyin_cookies.txt      ← 可选
-   ├─ kick_cookies.txt        ← 可选
-   └─ huya_cookies.txt        ← 可选
+   ├─ cookies\                 ← Cookie 都放这个文件夹
+   │  ├─ bili_cookies.txt
+   │  ├─ douyin_cookies.txt
+   │  ├─ kick_cookies.txt
+   │  └─ huya_cookies.txt
 ```
 
 脚本会自动向上找 `mpv.exe`：放在 mpv 目录的任意子文件夹里都能运行；直接和 `mpv.exe` 放在一起也可以。
-Cookie 和 `settings.json` 与脚本放在同一目录，整个文件夹搬走时一起带走。
+Cookie 和 `settings.json` 与脚本放在同一目录，整个文件夹搬走时一起带走；Cookie 具体放在 `cookies` 子目录里。
 
 ## 环境要求
 
@@ -112,16 +113,16 @@ q. 退出
 
 ## Cookie 说明
 
-需要登录 Cookie 的平台，把 Cookie 文件放到**脚本所在目录**（与 `.ps1` 同级）：
+需要登录 Cookie 的平台，把 Cookie 文件放到脚本目录下的 **`cookies` 文件夹**：
 
 ```
-mpv-scripts\bili_cookies.txt
-mpv-scripts\douyin_cookies.txt
-mpv-scripts\kick_cookies.txt
-mpv-scripts\huya_cookies.txt
+mpv-scripts\cookies\bili_cookies.txt
+mpv-scripts\cookies\douyin_cookies.txt
+mpv-scripts\cookies\kick_cookies.txt
+mpv-scripts\cookies\huya_cookies.txt
 ```
 
-- `play_live.ps1` 的菜单 **5. 刷新 Cookie** 会调用 `chromelevator_x64.exe` 从 Edge 导出 Cookie，输出也写到脚本目录
+- `play_live.ps1` 的菜单 **5. 刷新 Cookie** 会调用 `chromelevator_x64.exe` 从 Edge 导出 Cookie，输出也写到 `cookies` 文件夹
 - chromelevator 下载地址：<https://github.com/xaitax/Chrome-App-Bound-Encryption-Decryption/releases>（放在脚本目录或 mpv 目录均可）
 - Cookie 文件属于敏感信息，**不要提交到仓库**（`.gitignore` 已排除）
 - 脚本不会关闭你正在用的浏览器或播放器进程
