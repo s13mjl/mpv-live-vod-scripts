@@ -22,6 +22,7 @@ function Get-Settings {
     # 读取 settings.json（由 settings.ps1 生成）；缺失或损坏时用默认值
     $cfg = [ordered]@{
         LiveDanmaku         = $true
+        LiveFilterEmoticon  = $false
         LiveFormat          = ""
         LiveFormatBilibili  = ""
         LiveFormatDouyin    = ""
@@ -279,6 +280,8 @@ if ($dmEnabled) {
                         if ($seen.ContainsKey($id)) { continue }
                         $seen[$id] = $true
                         $txt = (([string]$m.text) -replace '\s+', ' ').Trim()
+                        # 过滤 [xxx] 形式的表情弹幕（可在 settings.ps1 里开关）
+                        if ($cfg.LiveFilterEmoticon -and $txt -match '^\[.*\]$') { continue }
                         # 直播只追最新一条：积压的旧弹幕直接丢，避免字幕越落越远
                         if ($txt) { $pending = $txt }
                     }

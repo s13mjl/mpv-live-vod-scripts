@@ -17,6 +17,7 @@ $platformList = @(
 function New-DefaultCfg {
     return [ordered]@{
         LiveDanmaku         = $true
+        LiveFilterEmoticon  = $false
         LiveFormat          = ""
         LiveFormatBilibili  = ""
         LiveFormatDouyin    = ""
@@ -402,29 +403,31 @@ while ($running) {
     Clear-Host
     Write-Host "=== 播放脚本设置 ===" -ForegroundColor Cyan
     Write-Host ("  1. 直播：默认加载弹幕      [{0}]" -f (Show-OnOff $cfg.LiveDanmaku))
-    Write-Host ("  2. 直播：全局流格式        [{0}]" -f (Show-GlobalLiveFmt))
-    Write-Host "  3. 直播：分平台流格式      (B站 / 抖音 / Kick / 虎牙，可多选统一修改)" -ForegroundColor Yellow
-    Write-Host ("  4. 直播：缓存上限          [{0} MB]" -f $cfg.LiveCacheMB)
-    Write-Host ("  5. 直播：记录日志          [{0}]" -f (Show-OnOff $cfg.LiveLog))
-    Write-Host ("  6. 视频：默认加载弹幕      [{0}]" -f (Show-OnOff $cfg.VodDanmaku))
-    Write-Host ("  7. 视频：默认加载字幕      [{0}]" -f (Show-OnOff $cfg.VodSubtitle))
-    Write-Host ("  8. 视频：默认流格式        [{0}]" -f (Show-VodFmt $cfg.VodFormat))
-    Write-Host ("  9. 视频：缓存上限          [{0}]" -f (Show-VodCache $cfg.VodCacheMB))
-    Write-Host (" 10. 快速播放直播（B站）    [已创建 {0} 个]" -f $quickEntries.Count) -ForegroundColor Yellow
+    Write-Host ("  2. 直播：过滤表情弹幕      [{0}]  （过滤 [xxx] 形式的弹幕）" -f (Show-OnOff $cfg.LiveFilterEmoticon))
+    Write-Host ("  3. 直播：全局流格式        [{0}]" -f (Show-GlobalLiveFmt))
+    Write-Host "  4. 直播：分平台流格式      (B站 / 抖音 / Kick / 虎牙，可多选统一修改)" -ForegroundColor Yellow
+    Write-Host ("  5. 直播：缓存上限          [{0} MB]" -f $cfg.LiveCacheMB)
+    Write-Host ("  6. 直播：记录日志          [{0}]" -f (Show-OnOff $cfg.LiveLog))
+    Write-Host ("  7. 视频：默认加载弹幕      [{0}]" -f (Show-OnOff $cfg.VodDanmaku))
+    Write-Host ("  8. 视频：默认加载字幕      [{0}]" -f (Show-OnOff $cfg.VodSubtitle))
+    Write-Host ("  9. 视频：默认流格式        [{0}]" -f (Show-VodFmt $cfg.VodFormat))
+    Write-Host (" 10. 视频：缓存上限          [{0}]" -f (Show-VodCache $cfg.VodCacheMB))
+    Write-Host (" 11. 快速播放直播（B站）    [已创建 {0} 个]" -f $quickEntries.Count) -ForegroundColor Yellow
     Write-Host ""
     Write-Host "  s. 保存并退出    r. 恢复默认    q. 不保存退出" -ForegroundColor DarkGray
     $choice = Read-Host "选择"
 
     switch ($choice) {
         '1' { $cfg.LiveDanmaku = -not $cfg.LiveDanmaku }
-        '2' {
+        '2' { $cfg.LiveFilterEmoticon = -not $cfg.LiveFilterEmoticon }
+        '3' {
             Write-Host "  常见值：source-4（B站原画）、best、1080p；留空 = 各平台默认"
             $v = Read-Host "  新的全局流格式（回车保持当前，输入 - 清空）"
             if ($v -eq '-') { $cfg.LiveFormat = "" }
             elseif ($v) { $cfg.LiveFormat = $v.Trim() }
         }
-        '3' { Edit-PlatformFormats }
-        '4' {
+        '4' { Edit-PlatformFormats }
+        '5' {
             $v = Read-Host "  直播缓存上限 MB（当前 $($cfg.LiveCacheMB)，最小 256）"
             $n = [int64]0
             if ($v -and [int64]::TryParse($v, [ref]$n) -and $n -ge 256) {
@@ -434,15 +437,15 @@ while ($running) {
                 Start-Sleep -Milliseconds 700
             }
         }
-        '5' { $cfg.LiveLog = -not $cfg.LiveLog }
-        '6' { $cfg.VodDanmaku = -not $cfg.VodDanmaku }
-        '7' { $cfg.VodSubtitle = -not $cfg.VodSubtitle }
-        '8' {
+        '6' { $cfg.LiveLog = -not $cfg.LiveLog }
+        '7' { $cfg.VodDanmaku = -not $cfg.VodDanmaku }
+        '8' { $cfg.VodSubtitle = -not $cfg.VodSubtitle }
+        '9' {
             Write-Host "  常见值：bv*+ba/b（最高画质视频+音频）、bv*（仅视频）；留空 = bv*+ba/b"
             $v = Read-Host "  新的默认流格式（回车恢复默认）"
             if ($v) { $cfg.VodFormat = $v.Trim() } else { $cfg.VodFormat = "bv*+ba/b" }
         }
-        '9' {
+        '10' {
             $v = Read-Host "  视频缓存上限 MB（当前 $($cfg.VodCacheMB)，0 = 按视频大小自适应）"
             $n = [int64]0
             if ($v -and [int64]::TryParse($v, [ref]$n) -and $n -ge 0) {
@@ -452,7 +455,7 @@ while ($running) {
                 Start-Sleep -Milliseconds 700
             }
         }
-        '10' { Show-QuickLiveMenu }
+        '11' { Show-QuickLiveMenu }
         's' {
             Save-Cfg $cfg
             Save-QuickEntries $quickEntries
