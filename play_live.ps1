@@ -21,14 +21,18 @@ if (-not (Test-Path $mpv)) {
 function Get-Settings {
     # 读取 settings.json（由 settings.ps1 生成）；缺失或损坏时用默认值
     $cfg = [ordered]@{
-        LiveDanmaku = $true
-        LiveFormat  = ""
-        LiveCacheMB = 6144
-        LiveLog     = $true
-        VodDanmaku  = $true
-        VodSubtitle = $true
-        VodFormat   = "bv*+ba/b"
-        VodCacheMB  = 0
+        LiveDanmaku         = $true
+        LiveFormat          = ""
+        LiveFormatBilibili  = ""
+        LiveFormatDouyin    = ""
+        LiveFormatKick      = ""
+        LiveFormatHuya      = ""
+        LiveCacheMB         = 6144
+        LiveLog             = $true
+        VodDanmaku          = $true
+        VodSubtitle         = $true
+        VodFormat           = "bv*+ba/b"
+        VodCacheMB          = 0
     }
     $path = Join-Path $scriptDir "settings.json"
     if (Test-Path $path) {
@@ -46,6 +50,18 @@ function Get-Settings {
     return [pscustomobject]$cfg
 }
 $cfg = Get-Settings
+
+function Get-PlatformFormat([string]$Platform) {
+    # 分平台设置 > 全局 LiveFormat；都为空则由调用处使用平台默认
+    $v = switch ($Platform) {
+        'bilibili' { $cfg.LiveFormatBilibili }
+        'douyin'   { $cfg.LiveFormatDouyin }
+        'kick'     { $cfg.LiveFormatKick }
+        'huya'     { $cfg.LiveFormatHuya }
+    }
+    if ($v) { return $v }
+    return $cfg.LiveFormat
+}
 
 function Refresh-Cookies {
     Write-Host "正在从 Edge 导出 Cookie..." -ForegroundColor Yellow
@@ -440,7 +456,8 @@ while ($true) {
             continue
         }
         $dyLines = @($dy | ForEach-Object { "{0}  flv  {1}" -f $_.Name, $_.Host })
-        $dyDefault = if ($cfg.LiveFormat) { $cfg.LiveFormat } else { "FULL_HD1" }
+        $dyDefault = Get-PlatformFormat "douyin"
+        if (-not $dyDefault) { $dyDefault = "FULL_HD1" }
         $fid = Select-FormatId -Lines $dyLines -DefaultId $dyDefault
         $picked = $dy | Where-Object { $_.Name -eq $fid } | Select-Object -First 1
         if (-not $picked) { $picked = $dy[0]; $fid = $picked.Name }
@@ -471,8 +488,9 @@ while ($true) {
     $fmtOut | ForEach-Object { Write-Host $_ }
 
     Write-Host ""
-    # 默认格式优先取 settings.json（LiveFormat），留空则 B站 source-4、其它平台 best
-    $defaultFid = if ($cfg.LiveFormat) { $cfg.LiveFormat } elseif ($platform -eq 'bilibili') { 'source-4' } else { 'best' }
+    # 默认格式：分平台设置 > 全局 LiveFormat > 平台默认（B站 source-4，其它 best）
+    $platformFid = Get-PlatformFormat $platform
+    $defaultFid = if ($platformFid) { $platformFid } elseif ($platform -eq 'bilibili') { 'source-4' } else { 'best' }
     $fid = Select-FormatId -Lines $fmtOut -DefaultId $defaultFid
     Write-Host "已选格式: $fid" -ForegroundColor Green
     if ($platform -eq "huya" -and $fid -match '^3-\d') { $fid = $fid -replace '^3-', '14-'; Write-Host "  (虎牙 3-X 线不稳，已改用同画质 14 线: $fid)" -ForegroundColor DarkGray }
