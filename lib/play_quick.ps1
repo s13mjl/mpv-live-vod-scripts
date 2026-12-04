@@ -1,10 +1,10 @@
-﻿# play_quick.ps1 — 快速播放直播的公共引擎
-# 由 settings.ps1 生成的 play_<名字>.ps1 调用；各脚本的设置在 quick_live.json 里
+﻿# play_quick.ps1 — 快速播放直播的公共引擎（不能直接运行）
+# 由 settings.ps1 生成的 play_<名字>.ps1 带 -Entry 参数调用；配置和 Cookie 都在脚本目录（上一级）
 param([string]$Entry)
 
-# 脚本可以放在 mpv 目录下的子文件夹里：优先用上一级目录（mpv.exe 所在处）的资源，
-# 找不到就退回脚本自身目录，两种情况都能直接运行
-$scriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
+# 引擎位于 lib 子目录，脚本目录是它的上一级；再往上一级找 mpv.exe
+$libDir = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
+$scriptDir = Split-Path -Parent $libDir
 $rootDir = Split-Path -Parent $scriptDir
 if (-not (Test-Path (Join-Path $rootDir "mpv.exe"))) { $rootDir = $scriptDir }
 $mpv = Join-Path $rootDir "mpv.exe"

@@ -13,7 +13,8 @@ mpv\                          ← 文件夹名随意
 └─ mpv-scripts\               ← 本仓库
    ├─ play_live.ps1
    ├─ play_vod.ps1
-   ├─ play_quick.ps1          ← 快速播放直播的公共引擎
+   ├─ lib\
+   │  └─ play_quick.ps1        ← 快速播放直播的公共引擎（不能直接运行）
    ├─ settings.ps1
    ├─ settings.json           ← 保存设置后生成
    ├─ quick_live.json         ← 快速播放脚本的配置（个人，不提交）
@@ -65,7 +66,7 @@ Cookie 和 `settings.json` 与脚本放在同一目录，整个文件夹搬走�
 - **n. 新建快速播放脚本**：输入名字（如 `259`、主播名）和 B站 直播间号，脚本目录里会生成 `play_<名字>.ps1`，双击即可播放
 - 选中列表里的序号，可以单独修改这个脚本的：缓存上限、是否加载弹幕、流格式、是否记录日志；也可以删除
 - **m. 多选脚本，统一修改同一个设置**：输入序号（如 `1,3`）或 `a` 全选，再把某一项设置成同一个值
-- 生成的脚本通过 `play_quick.ps1` 播放，**不要删除 `play_quick.ps1`**
+- 生成的脚本通过 `lib\play_quick.ps1` 播放，**不要删除或移动 `lib` 文件夹**
 - 生成脚本时会自动把文件名写入 `.git/info/exclude`，`quick_live.json` 也已加入 `.gitignore`，避免个人直播间信息被误提交
 - `play_259.ps1` 属于这种个人快速脚本，不纳入公开仓库
 

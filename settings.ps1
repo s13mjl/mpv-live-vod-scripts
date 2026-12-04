@@ -227,9 +227,9 @@ function New-QuickScript {
     $template = @'
 # 快速播放直播：__NAME__（B站 房间 __ROOM__）
 # 由 settings.ps1 生成；修改设置请运行 settings.ps1
-$engine = Join-Path $PSScriptRoot "play_quick.ps1"
+$engine = Join-Path $PSScriptRoot "lib\play_quick.ps1"
 if (-not (Test-Path $engine)) {
-    Write-Host "找不到 play_quick.ps1（快速播放引擎），请把它放回脚本目录。" -ForegroundColor Red
+    Write-Host "找不到 lib\play_quick.ps1（快速播放引擎），请把它放回原位置。" -ForegroundColor Red
     Read-Host "按回车退出"
     exit 1
 }
